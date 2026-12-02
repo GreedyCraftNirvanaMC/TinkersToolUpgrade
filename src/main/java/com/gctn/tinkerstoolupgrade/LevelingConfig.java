@@ -1,8 +1,11 @@
 package com.gctn.tinkerstoolupgrade;
 
+import com.gctn.tconstruct.TinkersNirvana;
+import com.gctn.tconstruct.tools.tools.AntiqueTool;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.List;
@@ -30,8 +33,8 @@ public final class LevelingConfig {
         MULTIPLIER = builder.comment("Cost multiplier after the first upgrade, matching the original minimum of 2.")
                 .defineInRange("levelMultiplier", 2.0, 2.0, 100.0);
         ITEM_XP = builder.comment("Per-item first-upgrade costs: namespace:item=positive_integer.")
-                .defineListAllowEmpty("baseXpForItems", List.of("tconstruct:hammer=4500", "tconstruct:excavator=4500",
-                        "tconstruct:lumberaxe=4500", "tconstruct:scythe=4500"), LevelingConfig::validOverride);
+                .defineListAllowEmpty("baseXpForItems", List.of("tconsnirvana:tools/hammer=4500", "tconsnirvana:tools/excavator=4500",
+                        "tconsnirvana:tools/lumberaxe=4500", "tconsnirvana:tools/scythe=4500"), LevelingConfig::validOverride);
         ARMOR_BASE_XP = builder.defineInRange("armorBaseXp", 500, 1, Integer.MAX_VALUE);
         ARMOR_XP_MULTIPLIER = builder.comment("XP per point of actual health damage, awarded to each equipped unbroken armor piece.")
                 .defineInRange("armorXpMultiplier", 1.0, 0.0, 1000.0);
@@ -52,11 +55,24 @@ public final class LevelingConfig {
     public static boolean canLevel(int level) { return MAX_LEVEL.get() <= 0 || level < MAX_LEVEL.get(); }
 
     public static int baseXp(ItemStack stack) {
-        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        String id = itemId.toString();
+        // 匠魂 1.0.5 迁移了物品命名空间，旧存档的经验配置仍按原物品生效，新 ID 优先。
+        String legacyKey = itemId.getNamespace().equals(TinkersNirvana.MODID) && !ModList.get().isLoaded("tconstruct")
+                ? "tconstruct:" + itemId.getPath() : null;
+        // 旧版默认配置和 README 使用了省略 tools/ 的写法，曾手动填写的完整 ID 优先。
+        String legacyShortKey = legacyKey != null && stack.getItem() instanceof AntiqueTool tool
+                ? "tconstruct:" + tool.definition().id() : null;
+        int legacyCost = 0;
+        int legacyShortCost = 0;
         for (String override : ITEM_XP.get()) {
             String[] parts = override.split("=", -1);
             if (parts[0].equals(id)) { return Integer.parseInt(parts[1]); }
+            if (legacyCost == 0 && parts[0].equals(legacyKey)) { legacyCost = Integer.parseInt(parts[1]); }
+            if (legacyShortCost == 0 && parts[0].equals(legacyShortKey)) { legacyShortCost = Integer.parseInt(parts[1]); }
         }
+        if (legacyCost > 0) { return legacyCost; }
+        if (legacyShortCost > 0) { return legacyShortCost; }
         return Progression.isArmor(stack) ? ARMOR_BASE_XP.get() : BASE_XP.get();
     }
 

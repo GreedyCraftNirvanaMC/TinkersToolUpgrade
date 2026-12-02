@@ -4,10 +4,10 @@ A Minecraft **1.21.1 / NeoForge** port of boni's MIT-licensed **Tinkers Tool Lev
 
 ## Installation
 
-Use Java 21 and NeoForge 21.1.265 or newer. Install this mod on both the client and server, together with:
+Use Java 21 and NeoForge 21.1.265 or newer. TinkersNirvana 1.21.1-1.0.8 requires NeoForge 21.1.268 or newer. Install this mod on both the client and server, together with:
 
-- **TinkersNirvana 1.21.1-1.0.3+** (`tconstruct`), required. Use a build containing `ToolRanged.launcherFor`; earlier builds with the same version number do not supply that API.
-- **TinkersArmoryNirvana 1.21.1-1.0.4+** (`conarm`), optional.
+- **TinkersNirvana 1.21.1-1.0.5+** (`tconsnirvana`), required.
+- **TinkersArmoryNirvana 1.21.1-1.0.12+** (`conarm`), optional.
 
 Neither dependency is bundled. Importing Forge 1.12.2 worlds/item NBT is not supported.
 
@@ -39,11 +39,13 @@ NeoForge creates `serverconfig/tinkerstoolupgrade-server.toml` in each world and
 | `general.levelUpSounds` | `true` | Upgrade chime for its owner |
 | `experience.defaultBaseXp` | `500` | First-upgrade tool cost |
 | `experience.levelMultiplier` | `2.0` | Subsequent cost multiplier; minimum 2 |
-| `experience.baseXpForItems` | Four area tools at `4500` | Entries such as `tconstruct:hammer=4500` override costs |
+| `experience.baseXpForItems` | Four area tools at `4500` | Entries such as `tconsnirvana:tools/hammer=4500` override costs |
 | `experience.armorBaseXp` | `500` | First-upgrade armor cost |
 | `experience.armorXpMultiplier` | `1.0` | XP per point of actual damage, per equipped piece |
 
 The first cost is the base XP; each subsequent cost multiplies the previous one and rounds down, preserving the original order. Costs saturate at the signed 64-bit limit. Existing XP and rewards survive configuration changes. Armor slot totals remain subject to the armory API's validation limits.
+
+Existing `tconstruct:` item overrides still apply to the corresponding `tconsnirvana:` items when no installed mod claims the `tconstruct` ID. The current ID takes precedence, followed by the full legacy ID and then the old short form such as `tconstruct:hammer`.
 
 ## Command
 
@@ -57,11 +59,11 @@ Build both dependency projects first using Java 21. Put the checkouts alongside 
 .\gradlew.bat build -PtinkersNirvanaJar=C:/path/to/TinkersNirvana.jar -PtinkersArmoryNirvanaJar=C:/path/to/TinkersArmoryNirvana.jar
 ```
 
-Default paths are in `build.gradle`. Both JARs are required to compile the optional integration. `-PwithoutArmory` omits armory from development runtime while retaining compile-time API access. `runClient` and `runServer` use the same properties. Output is in `build/libs/`; dependencies, game files and local paths are not committed.
+The default development versions are TinkersNirvana 1.21.1-1.0.8 and NeoForge 21.1.268. Default paths are in `build.gradle`. Both JARs are required to compile the optional integration. `-PwithoutArmory` omits armory from development runtime while retaining compile-time API access. `runClient` and `runServer` use the same properties. Output is in `build/libs/`; dependencies, game files and local paths are not committed.
 
 ## Verification
 
-`build` runs 10 overflow/rounding boundary checks. For targeted server logic verification, run `runServer -PverifyRanged` with the same dependency paths. The fixture uses a separate `run-ranged-checks` directory, checks native damage events with a fake player and shuts the server down automatically. Use a local `server.properties` with `server-ip=127.0.0.1` and an unused port. Verification sources are excluded from normal builds and release JARs. These checks do not verify client input, visuals or audio.
+`build` runs 10 overflow/rounding boundary checks. For targeted server logic verification, run `runServer -PverifyRanged` with the same dependency paths. The fixture uses a separate `run-ranged-checks` directory and checks ranged damage events, item XP overrides and optional armor upgrades with a fake player. It shuts the server down automatically. Use a local `server.properties` with `server-ip=127.0.0.1` and an unused port. Verification sources are excluded from normal builds and release JARs. These checks do not verify client input, visuals or audio.
 
 ## Credits and license
 

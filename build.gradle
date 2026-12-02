@@ -15,9 +15,9 @@ if (verifyRanged) { sourceSets.main.java.srcDir 'src/verification/java' }
 
 // 依赖由独立源码项目构建，不打包第三方 JAR；支持绝对路径和同级检出。
 def tinkersJar = providers.gradleProperty('tinkersNirvanaJar')
-        .orElse('../TinkersNirvana-1.21.1/build/libs/TinkersNirvana-1.21.1-1.0.3.jar')
+        .orElse('../TinkersNirvana-1.21.1/build/libs/TinkersNirvana-1.21.1-1.0.8.jar')
 def armoryJar = providers.gradleProperty('tinkersArmoryNirvanaJar')
-        .orElse('../TinkersArmoryNirvana-1.21.1/build/libs/TinkersArmoryNirvana-1.21.1-1.0.11.jar')
+        .orElse('../TinkersArmoryNirvana-1.21.1/build/libs/TinkersArmoryNirvana-1.21.1-1.0.12.jar')
 for (def dependency : [tinkersJar, armoryJar]) {
     if (!file(dependency.get()).isFile()) {
         throw new GradleException('Build the dependency first and supply -PtinkersNirvanaJar and -PtinkersArmoryNirvanaJar. Missing: ' + dependency.get())
@@ -76,7 +76,7 @@ if (verifyRanged) {
 }
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     var properties = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
-            neo_version: neo_version, loader_version_range: loader_version_range,
+            neo_version_range: neo_version_range, loader_version_range: loader_version_range,
             mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version]
     inputs.properties properties
     expand properties

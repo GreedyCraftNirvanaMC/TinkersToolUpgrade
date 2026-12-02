@@ -6,6 +6,9 @@ import com.gctn.tconstruct.tools.AntiqueTools;
 import com.gctn.tconstruct.tools.ToolBuilder;
 import com.gctn.tconstruct.tools.ToolRanged;
 import com.gctn.tconstruct.tools.tools.AntiqueTool;
+import com.gctn.tinkersarmorynirvana.ArmoryContent;
+import com.gctn.tinkersarmorynirvana.api.ArmorExtensions;
+import com.gctn.tinkersarmorynirvana.armor.ArmorData;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerLevel;
@@ -24,6 +27,7 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 
+import java.util.List;
 import java.util.UUID;
 
 /** 仅 -PverifyRanged 编译；原生伤害事件验证来源归属，不替代客户端交互/音效检查。 */
@@ -38,6 +42,8 @@ public final class RangedVerification {
         ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "RangedCheck"));
         player.setGameMode(GameType.SURVIVAL);
         try {
+            verifyItemCosts();
+            if (TinkersToolUpgrade.hasArmory()) { verifyArmorUpgrade(player); }
             ItemStack bow = tool("shortbow");
             player.getInventory().setItem(1, bow);
             player.getInventory().setItem(0, new ItemStack(Items.STICK));
@@ -130,7 +136,7 @@ public final class RangedVerification {
             player.getInventory().setItem(1, ItemStack.EMPTY);
             hit(level, player, arrow);
             check(Progression.experience(bow) == before, "removed launcher is rejected");
-            LogUtils.getLogger().info("RANGED_VERIFICATION_PASSED: {} native event checks", checks);
+            LogUtils.getLogger().info("RANGED_VERIFICATION_PASSED: {} checks", checks);
         } catch (Throwable failure) {
             LogUtils.getLogger().error("RANGED_VERIFICATION_FAILED", failure);
             throw new IllegalStateException("Ranged verification failed", failure);
@@ -138,6 +144,29 @@ public final class RangedVerification {
             player.getInventory().clearContent();
             event.getServer().halt(false);
         }
+    }
+
+    private static void verifyItemCosts() {
+        var hammer = new ItemStack(AntiqueTools.get("hammer").item().get());
+        var configured = LevelingConfig.ITEM_XP.get();
+        try {
+            LevelingConfig.ITEM_XP.set(List.of("tconstruct:hammer=1234"));
+            check(LevelingConfig.baseXp(hammer) == 1234, "legacy short override applies to migrated hammer");
+            LevelingConfig.ITEM_XP.set(List.of("tconstruct:hammer=1234", "tconstruct:tools/hammer=2345"));
+            check(LevelingConfig.baseXp(hammer) == 2345, "legacy full ID takes precedence over old short ID");
+            LevelingConfig.ITEM_XP.set(List.of("tconstruct:tools/hammer=2345", "tconsnirvana:tools/hammer=3456"));
+            check(LevelingConfig.baseXp(hammer) == 3456, "current namespace override takes precedence");
+        } finally {
+            LevelingConfig.ITEM_XP.set(configured);
+        }
+    }
+
+    private static void verifyArmorUpgrade(ServerPlayer player) {
+        var helmet = ArmorData.create(ArmoryContent.ARMORS.get("helmet").get(), "iron", "iron", "iron");
+        check(Progression.addXp(helmet, LevelingConfig.requiredXp(0, helmet), player)
+                && Progression.level(helmet) == 1
+                && ArmorExtensions.modifierSlots(helmet, "tinkerstoolupgrade:progression") == 1,
+                "optional armor integration grants one modifier slot");
     }
 
     private static ItemStack tool(String id) {
