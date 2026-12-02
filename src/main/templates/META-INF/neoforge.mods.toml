@@ -7,6 +7,7 @@ issueTrackerURL="https://github.com/GreedyCraftNirvanaMC/TinkersToolUpgrade/issu
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
+logoFile="tinkerstoolupgrade-logo.png"
 authors="GreedyCraftNirvanaMC, boni (original mod)"
 description='''
 使用工具、武器与匠魂护甲积累经验，升级获得额外强化槽。

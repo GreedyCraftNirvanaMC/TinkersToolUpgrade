@@ -1,5 +1,7 @@
 # Tinkers Tool Upgrade
 
+<img src="src/main/resources/tinkerstoolupgrade-logo.png" alt="Tinkers Tool Upgrade logo" width="192">
+
 A Minecraft **1.21.1 / NeoForge** port of boni's MIT-licensed **Tinkers Tool Leveling**, for TinkersNirvana. Optional TinkersArmoryNirvana integration adds progression to modular armor.
 
 ## Installation
