@@ -75,6 +75,8 @@ if (verifyRanged) {
     }
 }
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    // NeoForge 按 UTF-8 读取模组元数据，避免 Gradle 用系统编码改写中文描述。
+    filteringCharset = 'UTF-8'
     var properties = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
             neo_version_range: neo_version_range, loader_version_range: loader_version_range,
             mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version]
