@@ -7,7 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.level.block.CropBlock;
@@ -29,7 +31,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -39,6 +43,7 @@ public final class GameplayEvents {
     private static final List<PendingAction> ACTIONS = new ArrayList<>();
     private static final List<LivingDeathEvent> DEATHS = new ArrayList<>();
     private static final List<PendingReward> REWARDS = new ArrayList<>();
+    private static final Map<LivingEntity, PendingHit> HITS = new IdentityHashMap<>();
     private record PendingAction(ServerPlayer player, ItemStack tool, ServerLevel level, BlockPos pos,
                                  BlockState original, BooleanSupplier succeeded) {}
     private record PendingReward(ServerPlayer player, ItemStack tool, long xp, BooleanSupplier succeeded) {}
@@ -89,44 +94,81 @@ public final class GameplayEvents {
         }
     }
 
-    @SubscribeEvent
+    // Post 的伤害已扣除吸收值，但可能超过剩余生命。按实体配对 Pre/Post，
+    // 并从外层的生命差值中排除同一目标在本次受击期间受到的嵌套伤害。
+    private static final class PendingHit {
+        final DamageSource source;
+        final float health;
+        final PendingHit outer;
+        float nestedLoss;
+
+        PendingHit(LivingDamageEvent.Pre event, PendingHit outer) {
+            source = event.getSource();
+            health = event.getEntity().getHealth();
+            this.outer = outer;
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void beforeDamage(LivingDamageEvent.Pre event) {
+        LivingEntity target = event.getEntity();
+        if (target.level().isClientSide) { return; }
+        PendingHit outer = HITS.get(target);
+        if (outer != null || target instanceof ServerPlayer || event.getSource().getEntity() instanceof ServerPlayer) {
+            HITS.put(target, new PendingHit(event, outer));
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void damage(LivingDamageEvent.Post event) {
-        if (event.getEntity().level().isClientSide || !Float.isFinite(event.getNewDamage())) { return; }
+        LivingEntity target = event.getEntity();
+        if (target.level().isClientSide) { return; }
+        PendingHit hit = HITS.get(target);
+        if (hit == null || hit.source != event.getSource()) { return; }
+        float loss = hit.health - target.getHealth();
+        if (hit.outer == null) {
+            HITS.remove(target);
+        } else {
+            HITS.put(target, hit.outer);
+            hit.outer.nestedLoss += loss;
+        }
+        float healthLost = Math.min(event.getNewDamage(), loss - hit.nestedLoss);
+        if (!Float.isFinite(event.getNewDamage()) || !Float.isFinite(healthLost)) { return; }
         if (event.getSource().getEntity() instanceof ServerPlayer player
                 && event.getSource().getDirectEntity() instanceof AbstractArrow projectile
                 && (event.getNewDamage() > 0 || event.getReduction(DamageContainer.Reduction.ABSORPTION) > 0)) {
-            projectileDamage(event, player, projectile);
+            projectileDamage(target, player, projectile, healthLost);
         }
-        if (event.getNewDamage() <= 0) { return; }
+        if (healthLost <= 0) { return; }
         if (event.getSource().getEntity() instanceof ServerPlayer player
                 && event.getSource().getDirectEntity() == player && event.getSource().is(DamageTypes.PLAYER_ATTACK)) {
             ItemStack tool = player.getMainHandItem();
             if (eligible(player, tool)) {
-                recordDamage(event, player, tool);
+                recordDamage(target, player, tool, healthLost);
             }
         }
         if (event.getEntity() instanceof ServerPlayer wearer && !wearer.isCreative() && !wearer.isSpectator()) {
-            long xp = Math.round(event.getNewDamage() * LevelingConfig.ARMOR_XP_MULTIPLIER.get());
+            long xp = Math.round(healthLost * LevelingConfig.ARMOR_XP_MULTIPLIER.get());
             for (ItemStack armor : wearer.getArmorSlots()) {
                 if (Progression.isArmor(armor)) { Progression.addXp(armor, xp, wearer); }
             }
         }
     }
 
-    private static void recordDamage(LivingDamageEvent.Post event, ServerPlayer player, ItemStack tool) {
+    private static void recordDamage(LivingEntity target, ServerPlayer player, ItemStack tool, float healthLost) {
         UUID id = Progression.ensureIdentity(tool);
-        CompoundTag root = event.getEntity().getPersistentData().getCompound(DAMAGE_DATA);
+        CompoundTag root = target.getPersistentData().getCompound(DAMAGE_DATA);
         String key = player.getUUID() + "/" + id;
         CompoundTag contribution = root.getCompound(key);
         contribution.putUUID("Player", player.getUUID());
         contribution.putUUID("Tool", id);
         contribution.putDouble("Damage", Math.min(Integer.MAX_VALUE,
-                Math.max(0, contribution.getDouble("Damage")) + event.getNewDamage()));
+                Math.max(0, contribution.getDouble("Damage")) + healthLost));
         root.put(key, contribution);
-        event.getEntity().getPersistentData().put(DAMAGE_DATA, root);
+        target.getPersistentData().put(DAMAGE_DATA, root);
     }
 
-    private static void projectileDamage(LivingDamageEvent.Post event, ServerPlayer player, AbstractArrow projectile) {
+    private static void projectileDamage(LivingEntity target, ServerPlayer player, AbstractArrow projectile, float healthLost) {
         ItemStack launcherSnapshot = ToolRanged.launcherFor(projectile);
         ItemStack launcher = actualTool(player, launcherSnapshot);
         if (eligible(player, launcher) && launcherSnapshot.getItem() instanceof AntiqueTool item && item.isLauncher()
@@ -136,10 +178,12 @@ public final class GameplayEvents {
             int drawTicks = ToolRanged.drawTime(item, launcherSnapshot);
             Progression.addXp(launcher, (drawTicks + 3L) / 4, player);
         }
+        // 吸收值可以挡下整次命中。弓仍按蓄力时间发奖，弹药只累计实际扣血。
+        if (healthLost <= 0) { return; }
         ItemStack ammoSnapshot = ToolRanged.traitsFor(projectile);
         if (ammoSnapshot.getItem() instanceof AntiqueTool ammo && ammo.isAmmo()) {
             ItemStack actualAmmo = actualTool(player, ammoSnapshot);
-            if (event.getNewDamage() > 0 && eligible(player, actualAmmo)) { recordDamage(event, player, actualAmmo); }
+            if (eligible(player, actualAmmo)) { recordDamage(target, player, actualAmmo, healthLost); }
         }
     }
 
@@ -184,6 +228,8 @@ public final class GameplayEvents {
 
     @SubscribeEvent
     public static void serverTick(ServerTickEvent.Post event) {
+        // 原生受击在同一调用内完成，清理其他模组单独发送 Pre 时留下的引用。
+        if (!HITS.isEmpty()) { HITS.clear(); }
         // 原生事件是操作前通知。推迟到本 tick 结束，同时检查最终取消状态和世界结果，
         // 防止模拟、领地拒绝、失败操作或后续监听器取消时错误奖励经验。
         List<PendingAction> actions = List.copyOf(ACTIONS);
@@ -244,5 +290,5 @@ public final class GameplayEvents {
         REWARDS.removeIf(reward -> reward.player == event.getEntity());
     }
     @SubscribeEvent
-    public static void stopped(ServerStoppedEvent event) { ACTIONS.clear(); DEATHS.clear(); REWARDS.clear(); }
+    public static void stopped(ServerStoppedEvent event) { ACTIONS.clear(); DEATHS.clear(); REWARDS.clear(); HITS.clear(); }
 }
