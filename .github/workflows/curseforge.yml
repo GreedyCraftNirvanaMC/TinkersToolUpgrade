@@ -124,8 +124,7 @@ jobs:
       github.repository == 'GreedyCraftNirvanaMC/TinkersToolUpgrade'
     runs-on: ubuntu-24.04
     env:
-      # 在 CurseForge 创建 TinkersToolUpgrade 后，将下方空字符串改为该项目的数字 ID。
-      CURSEFORGE_PROJECT_ID: ''
+      CURSEFORGE_PROJECT_ID: '1896171'
     steps:
       - name: Check CurseForge configuration
         env:
