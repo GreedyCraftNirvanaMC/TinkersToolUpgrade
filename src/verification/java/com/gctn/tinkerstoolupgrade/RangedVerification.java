@@ -13,7 +13,10 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -23,6 +26,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -43,6 +48,7 @@ public final class RangedVerification {
         player.setGameMode(GameType.SURVIVAL);
         try {
             verifyItemCosts();
+            verifyMeleeDamage(level, player);
             if (TinkersToolUpgrade.hasArmory()) { verifyArmorUpgrade(player); }
             ItemStack bow = tool("shortbow");
             player.getInventory().setItem(1, bow);
@@ -74,6 +80,11 @@ public final class RangedVerification {
             var ledger = target.getPersistentData().getCompound("tinkerstoolupgrade:damage");
             check(ledger.size() == 1 && ledger.getCompound(ledger.getAllKeys().iterator().next()).getUUID("Tool")
                     .equals(Progression.identity(ammo)), "special ammo records its own damage contribution");
+            Cow fatal = target(level, 1.5F);
+            fatal.hurt(level.damageSources().arrow(special, player), 12);
+            check(fatal.isDeadOrDying() && damageCredit(fatal, player, ammo) == 1.5,
+                    "ammo retains fractional health loss and excludes overkill");
+            check(Progression.experience(bow) == expected * 6, "fatal hit keeps the launcher's draw-time reward");
 
             ItemStack shuriken = tool("shuriken");
             player.getInventory().setItem(3, shuriken);
@@ -105,6 +116,12 @@ public final class RangedVerification {
             absorbed.hurt(level.damageSources().arrow(arrow, player), 2);
             check(Progression.experience(bow) == before + expected && absorbed.getHealth() == absorbed.getMaxHealth(),
                     "absorbed successful hit still rewards launcher");
+            Cow protectedTarget = target(level, 10);
+            protectedTarget.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(10);
+            protectedTarget.setAbsorptionAmount(10);
+            protectedTarget.hurt(level.damageSources().arrow(special, player), 2);
+            check(Progression.experience(bow) == before + 2 * expected && damageCredit(protectedTarget, player, ammo) == 0,
+                    "fully absorbed special ammo grants only launcher XP");
             before = Progression.experience(bow);
             bow.setDamageValue(bow.getMaxDamage());
             hit(level, player, arrow);
@@ -115,6 +132,9 @@ public final class RangedVerification {
             rejected.getPersistentData().putBoolean("RejectRangedVerification", true);
             check(!rejected.hurt(level.damageSources().arrow(arrow, player), 2)
                     && Progression.experience(bow) == before, "canceled damage grants no XP");
+            check(!rejected.hurt(level.damageSources().arrow(special, player), 2)
+                    && Progression.experience(bow) == before && damageCredit(rejected, player, ammo) == 0,
+                    "canceled damage grants no launcher or ammo XP");
             AntiqueProjectile slow = projectile(level, player, bow, bow);
             slow.setDeltaMovement(.4, 0, 0);
             hit(level, player, slow);
@@ -161,12 +181,60 @@ public final class RangedVerification {
         }
     }
 
+    private static Cow target(ServerLevel level, float health) {
+        Cow target = EntityType.COW.create(level);
+        if (target == null) { throw new AssertionError("Cannot create target"); }
+        target.setHealth(health);
+        return target;
+    }
+
+    private static double damageCredit(Cow target, ServerPlayer player, ItemStack tool) {
+        // 假玩家不会出现在在线列表中，直接检查死亡结算前按工具身份保存的实扣值。
+        String key = player.getUUID() + "/" + Progression.identity(tool);
+        return target.getPersistentData().getCompound("tinkerstoolupgrade:damage").getCompound(key).getDouble("Damage");
+    }
+
+    private static void verifyMeleeDamage(ServerLevel level, ServerPlayer player) {
+        // 假玩家不执行 tick。让攻击完全蓄力，避免匠魂将 4 点伤害按未蓄力攻击的阈值递减。
+        player.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(100);
+        var pickaxe = ToolBuilder.assemble(AntiqueTools.get("pickaxe"),
+                List.of(TinkerMaterials.wood, TinkerMaterials.iron, TinkerMaterials.wood));
+        player.getInventory().setItem(0, pickaxe);
+        var attack = level.damageSources().playerAttack(player);
+        Cow fatal = target(level, 1);
+        fatal.hurt(attack, 12);
+        check(fatal.isDeadOrDying() && damageCredit(fatal, player, pickaxe) == 1,
+                "melee overkill earns only the target's remaining health");
+        Cow absorbed = target(level, 10);
+        absorbed.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(10);
+        absorbed.setAbsorptionAmount(2);
+        absorbed.hurt(attack, 4);
+        check(absorbed.getHealth() == 8 && damageCredit(absorbed, player, pickaxe) == 2,
+                "partial absorption reduces damage credit");
+        Cow nested = target(level, 5);
+        nested.getPersistentData().putBoolean("NestedDamageVerification", true);
+        nested.hurt(attack, 12);
+        check(nested.isDeadOrDying() && damageCredit(nested, player, pickaxe) == 3,
+                "nested environmental damage is excluded from the outer attack");
+        player.getInventory().setItem(0, ItemStack.EMPTY);
+    }
+
     private static void verifyArmorUpgrade(ServerPlayer player) {
         var helmet = ArmorData.create(ArmoryContent.ARMORS.get("helmet").get(), "iron", "iron", "iron");
         check(Progression.addXp(helmet, LevelingConfig.requiredXp(0, helmet), player)
                 && Progression.level(helmet) == 1
                 && ArmorExtensions.modifierSlots(helmet, "tinkerstoolupgrade:progression") == 1,
                 "optional armor integration grants one modifier slot");
+        // 普通假玩家免疫一切伤害。这里只关闭其免疫，使用可穿透出生保护的伤害源。
+        var wearer = new FakePlayer(player.serverLevel(), new GameProfile(UUID.randomUUID(), "ArmorCheck")) {
+            @Override public boolean isInvulnerableTo(DamageSource source) { return false; }
+        };
+        wearer.setGameMode(GameType.SURVIVAL);
+        wearer.setItemSlot(EquipmentSlot.HEAD, helmet);
+        wearer.setHealth(2);
+        wearer.hurt(wearer.damageSources().genericKill(), 12);
+        check(wearer.isDeadOrDying() && Progression.experience(helmet) == Math.round(2 * LevelingConfig.ARMOR_XP_MULTIPLIER.get()),
+                "armor XP uses actual health loss before applying the configured multiplier");
     }
 
     private static ItemStack tool(String id) {
@@ -197,6 +265,17 @@ public final class RangedVerification {
     @SubscribeEvent
     public static void reject(LivingIncomingDamageEvent event) {
         if (event.getEntity().getPersistentData().getBoolean("RejectRangedVerification")) { event.setCanceled(true); }
+        if (event.getEntity().getPersistentData().getBoolean("NestedDamageVerification")) {
+            // 吸收值在 Pre 和扣血之间结算，借此精确模拟另一模组在同一目标上触发二次伤害。
+            var target = event.getEntity();
+            target.getPersistentData().remove("NestedDamageVerification");
+            event.setInvulnerabilityTicks(0);
+            event.addReductionModifier(DamageContainer.Reduction.ABSORPTION, (container, reduction) -> {
+                check(target.hurt(target.damageSources().generic(), 2) && target.getHealth() == 3,
+                        "nested damage lands before the outer attack");
+                return reduction;
+            });
+        }
     }
     private static void check(boolean condition, String message) {
         if (!condition) { throw new AssertionError(message); }

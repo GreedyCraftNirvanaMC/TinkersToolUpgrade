@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Limit melee, ammunition, shuriken and armor XP to health actually lost. Exclude overkill and damage from nested hits while preserving bow and crossbow rewards on fully absorbed hits.
+
 ## 1.21.1-1.0.0
 
 - Port tool XP, modifier-slot rewards, translations, upgrade chime and administrator command to NeoForge 1.21.1.

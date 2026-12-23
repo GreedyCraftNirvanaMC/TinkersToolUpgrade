@@ -17,7 +17,7 @@ Neither dependency is bundled. Importing Forge 1.12.2 worlds/item NBT is not sup
 
 - Effective survival-mode block breaking grants 1 XP per block, including native area mining. Mature crop harvesting with a kama/scythe also counts. Canceled or unsuccessful actions do not award XP.
 - Successful tilling and path creation grant 1 XP. Simulation queries do not count.
-- Melee damage accumulates on the target and is awarded when it dies, attributed to the actual tool and player. Totems and canceled deaths do not settle rewards. The tool must still be uniquely identifiable in that player's inventory.
+- Melee attacks, special ammunition and thrown shurikens earn credit for health lost by the target. Absorption and overkill grant no damage credit. For example, a 12-damage hit on a target with 1 health left earns 1 XP. The target tracks each player's contribution per tool until it dies. Totems and canceled deaths do not settle rewards. The tool must still be uniquely identifiable in that player's inventory.
 - Blocking with a supported tool awards XP based on blocked damage; successful battlesign projectile reflections also count.
 - Every equipped, initialized, unbroken modular armor piece receives XP from actual health damage. This is an addon policy; damage fully prevented by armor does not award armor XP.
 - Each upgrade grants exactly **one extra modifier slot** through public dependency APIs. Materials, installed modifiers, other addons' rewards and inventory contents are preserved.
@@ -28,7 +28,7 @@ Creative/spectator gameplay and broken equipment do not earn XP. One grant can a
 
 Initial modifier slots are configured by TinkersNirvana itself (`tools.initialModifierSlots`). This addon only supplies upgrade rewards.
 
-Bow/crossbow hits faster than 0.4 blocks/tick grant the actual launcher 5 XP per second of its saved full draw time, rounded up. Ordinary arrows, Tinkers arrows/bolts and split projectiles use `ToolRanged.launcherFor`, including after switching the held item or saving/loading the projectile. Tinkers ammo and thrown shurikens separately accumulate actual damage for death-time settlement. Missing source/identity records, ambiguous copied identities and equipment no longer in the shooter's inventory are rejected. No XP is written into projectile snapshots.
+Bow/crossbow hits faster than 0.4 blocks/tick grant the actual launcher 5 XP per second of its saved full draw time, rounded up. The launcher still earns this reward when absorption hearts prevent all health loss. Ordinary arrows, Tinkers arrows/bolts and split projectiles use `ToolRanged.launcherFor`, including after switching the held item or saving/loading the projectile. Missing source/identity records, ambiguous copied identities and equipment no longer in the shooter's inventory are rejected. No XP is written into projectile snapshots.
 
 ## Configuration
 
@@ -65,7 +65,7 @@ The default development versions are TinkersNirvana 1.21.1-1.0.8 and NeoForge 21
 
 ## Verification
 
-`build` runs 10 overflow/rounding boundary checks. For targeted server logic verification, run `runServer -PverifyRanged` with the same dependency paths. The fixture uses a separate `run-ranged-checks` directory and checks ranged damage events, item XP overrides and optional armor upgrades with a fake player. It shuts the server down automatically. Use a local `server.properties` with `server-ip=127.0.0.1` and an unused port. Verification sources are excluded from normal builds and release JARs. These checks do not verify client input, visuals or audio.
+`build` runs 10 overflow/rounding boundary checks. For targeted server logic verification, run `runServer -PverifyRanged` with the same dependency paths. The fixture uses a separate `run-ranged-checks` directory and checks melee and ranged damage, overkill, absorption, nested hits, item XP overrides and optional armor progression with fake players. It shuts the server down automatically. Use a local `server.properties` with `server-ip=127.0.0.1` and an unused port. Verification sources are excluded from normal builds and release JARs. These checks do not verify client input, visuals or audio.
 
 ## Credits and license
 
